@@ -315,6 +315,44 @@
             100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
         }
 
+        /* Tombol Besar Aktifkan Siaran (Center Floating) */
+        .btn-activate-stream {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: linear-gradient(135deg, #00cfff 0%, #0077ff 100%);
+            color: #000;
+            border: none;
+            padding: 16px 36px;
+            border-radius: 50px;
+            font-size: 15px;
+            font-weight: 800;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            cursor: pointer;
+            box-shadow: 0 0 30px rgba(0, 207, 255, 0.65), 0 10px 30px rgba(0, 0, 0, 0.8);
+            z-index: 85;
+            transition: all 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            outline: none;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+        }
+
+        .btn-activate-stream:hover {
+            transform: translate(-50%, -50%) scale(1.06);
+            box-shadow: 0 0 40px rgba(0, 207, 255, 0.9), 0 12px 35px rgba(0, 0, 0, 0.9);
+        }
+
+        .btn-activate-stream:active {
+            transform: translate(-50%, -50%) scale(0.96);
+        }
+
+        .btn-activate-stream.hidden {
+            display: none !important;
+        }
+
         /* Spinner Loading */
         .loading-spinner {
             position: absolute;
@@ -536,15 +574,6 @@
             </div>
 
             <div class="controls-top-right">
-                <!-- Hidden per user request: btnVlc & btnToggleDrawer -->
-                <button class="btn-icon" id="btnVlc" title="Open in VLC Player" style="display: none;">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M12 2L4 18h16L12 2z"></path>
-                        <line x1="7" y1="13" x2="17" y2="13"></line>
-                        <line x1="9" y1="8" x2="15" y2="8"></line>
-                        <line x1="2" y1="21" x2="22" y2="21"></line>
-                    </svg>
-                </button>
                 <button class="btn-icon" id="btnStats" title="Stream Statistics (I)">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                         <circle cx="12" cy="12" r="10"></circle>
@@ -623,6 +652,14 @@
             <span>Tap to unmute</span>
         </div>
 
+        <!-- Center Floating Activate / Start Stream Button -->
+        <button class="btn-activate-stream" id="btnActivateStream">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+            </svg>
+            <span>START STREAM</span>
+        </button>
+
         <!-- Loading Indicator -->
         <div class="loading-spinner" id="loadingSpinner">
             <div class="spinner-ring"></div>
@@ -638,10 +675,13 @@
                         <line x1="12" y1="8" x2="12" y2="12"></line>
                         <line x1="12" y1="16" x2="12.01" y2="16"></line>
                     </svg>
-                    Connection Lost
+                    <span id="errorTitle">Stream Blocked or Offline</span>
                 </h2>
-                <p id="errorMessage">Unable to load stream. Please ensure the server is active and not blocked by Mixed-Content policies.</p>
-                <button class="btn-retry" id="btnErrorRetry">Retry Connection</button>
+                <p id="errorMessage">Unable to load stream. Please ensure the server is active and not blocked by browser security policies.</p>
+                <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+                    <button class="btn-retry" id="btnErrorRetry">Retry</button>
+                    <button class="btn-retry" id="btnErrorCopy" style="background: rgba(255,255,255,0.15); color: #fff;">Copy URL</button>
+                </div>
             </div>
         </div>
 
@@ -696,6 +736,7 @@
         const btnPip = document.getElementById('btnPip');
         const btnFullscreen = document.getElementById('btnFullscreen');
         const unmuteBanner = document.getElementById('unmuteBanner');
+        const btnActivateStream = document.getElementById('btnActivateStream');
         const loadingSpinner = document.getElementById('loadingSpinner');
         const errorOverlay = document.getElementById('errorOverlay');
         const errorMessage = document.getElementById('errorMessage');
@@ -815,6 +856,24 @@
             errorOverlay.classList.add('show');
         }
 
+        function showMixedContentError() {
+            showLoading(false);
+            if (btnActivateStream) {
+                btnActivateStream.classList.remove('hidden');
+                btnActivateStream.querySelector('span').textContent = 'START STREAM';
+            }
+            setLiveStatus(false, 'BLOCKED');
+            const isHttps = window.location.protocol === 'https:';
+            let msg = 'Unable to load stream into the browser. ';
+            if (isHttps) {
+                msg += 'When loaded over HTTPS, modern browsers automatically block HTTP streams (Insecure Content Blocked). Please click "Load unsafe scripts" in the top-right browser prompt, or open the player locally.';
+            } else {
+                msg += 'Please ensure the stream server is online and allows cross-origin requests (CORS).';
+            }
+            errorMessage.textContent = msg;
+            errorOverlay.classList.add('show');
+        }
+
         function hideError() {
             errorOverlay.classList.remove('show');
         }
@@ -869,6 +928,9 @@
 
             p.on(mpegts.Events.ERROR, (type, details) => {
                 console.warn('[mpegts error Slot ' + slot + ']', type, details);
+                if (type === mpegts.ErrorTypes.NETWORK_ERROR) {
+                    showMixedContentError();
+                }
             });
 
             // Triggered when current chunk transfer finishes (~28MB delivered)
@@ -959,6 +1021,15 @@
 
             destroyAllStreams();
 
+            // Watchdog Timeout: Deteksi jika stream tertahan buffering / diblokir Chrome
+            clearTimeout(window.streamWatchdogTimer);
+            window.streamWatchdogTimer = setTimeout(() => {
+                const activeV = getActiveVideo();
+                if (activeV && activeV.paused && activeV.readyState < 2) {
+                    showMixedContentError();
+                }
+            }, 7500);
+
             // Extract host name for title
             try {
                 const u = new URL(url);
@@ -982,29 +1053,40 @@
                 videoA.classList.add('active');
                 videoB.classList.remove('active');
 
+                function attemptPlay() {
+                    const playPromise = videoA.play();
+                    if (playPromise !== undefined) {
+                        playPromise.then(() => {
+                            showLoading(false);
+                            setLiveStatus(true, 'LIVE');
+                            if (btnActivateStream) btnActivateStream.classList.add('hidden');
+                        }).catch(() => {
+                            videoA.muted = true;
+                            videoB.muted = true;
+                            updateVolumeUI();
+                            videoA.play().then(() => {
+                                showLoading(false);
+                                setLiveStatus(true, 'LIVE');
+                                unmuteBanner.classList.add('show');
+                                if (btnActivateStream) btnActivateStream.classList.add('hidden');
+                            }).catch(() => {
+                                showLoading(false);
+                                if (btnActivateStream) {
+                                    btnActivateStream.classList.remove('hidden');
+                                    btnActivateStream.querySelector('span').textContent = 'CLICK TO PLAY';
+                                }
+                            });
+                        });
+                    }
+                }
+
                 playerA = createMpegtsInstance('A', videoA, () => {
                     showLoading(false);
                     setLiveStatus(true, 'LIVE');
+                    attemptPlay();
                 });
 
-                const playPromise = videoA.play();
-                if (playPromise !== undefined) {
-                    playPromise.then(() => {
-                        showLoading(false);
-                        setLiveStatus(true, 'LIVE');
-                    }).catch(() => {
-                        videoA.muted = true;
-                        videoB.muted = true;
-                        updateVolumeUI();
-                        videoA.play().then(() => {
-                            showLoading(false);
-                            setLiveStatus(true, 'LIVE');
-                            unmuteBanner.classList.add('show');
-                        }).catch(err => {
-                            showError('Autoplay blocked: ' + err.message);
-                        });
-                    });
-                }
+                attemptPlay();
                 return;
             }
 
@@ -1042,6 +1124,20 @@
             } else {
                 showError('Video format is not supported by this browser. Please use a modern browser (Chrome/Edge) with MediaSource (MSE) support.');
             }
+        }
+
+        // Activate / Start Stream Button (User Gesture Activation)
+        if (btnActivateStream) {
+            btnActivateStream.addEventListener('click', () => {
+                btnActivateStream.classList.add('hidden');
+                hideError();
+                showLoading(true, 'Starting stream...');
+                videoA.muted = false;
+                videoB.muted = false;
+                const p = videoA.play();
+                if (p) p.catch(() => {});
+                playStream(currentUrl);
+            });
         }
 
         // Unmute Banner Handler
@@ -1118,7 +1214,10 @@
             });
             v.addEventListener('playing', () => {
                 if (v === getActiveVideo()) {
+                    clearTimeout(window.streamWatchdogTimer);
+                    hideError();
                     showLoading(false);
+                    if (btnActivateStream) btnActivateStream.classList.add('hidden');
                     setLiveStatus(true, 'LIVE');
                     updateResolutionBadge();
                 }
@@ -1161,8 +1260,25 @@
         });
 
         btnErrorRetry.addEventListener('click', () => {
+            hideError();
             playStream(currentUrl);
         });
+
+        const btnErrorCopy = document.getElementById('btnErrorCopy');
+        if (btnErrorCopy) {
+            btnErrorCopy.addEventListener('click', () => {
+                if (!currentUrl) return;
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(currentUrl).then(() => {
+                        showToast('Stream link copied to clipboard!');
+                    }).catch(() => {
+                        prompt('Copy this stream URL:', currentUrl);
+                    });
+                } else {
+                    prompt('Copy this stream URL:', currentUrl);
+                }
+            });
+        }
 
         // Open in VLC Player
         if (btnVlc) {
