@@ -1,0 +1,1295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="referrer" content="no-referrer">
+    <title>Vista Max Live Player</title>
+    
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    
+    <!-- Video Demuxers / Stream Engines -->
+    <script src="https://cdn.jsdelivr.net/npm/mpegts.js@latest/dist/mpegts.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        :root {
+            --primary: #00cfff;
+            --primary-glow: rgba(0, 207, 255, 0.4);
+            --bg-dark: #080a0f;
+            --surface: #121622;
+            --surface-hover: #1a2030;
+            --danger: #ff4757;
+            --success: #2ed573;
+            --text-main: #f1f2f6;
+            --text-muted: #8b94a5;
+            --border: rgba(255, 255, 255, 0.08);
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            height: 100dvh;
+            background: #000;
+            color: var(--text-main);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        .player-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            background: #000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        /* Dual Video Elements (Ping-Pong Estafet) */
+        .stream-video {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            background: #000;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.25s ease;
+            z-index: 1;
+        }
+
+        .stream-video.active {
+            opacity: 1;
+            visibility: visible;
+            z-index: 2;
+        }
+
+        /* Top Overlay Header */
+        .top-bar {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            padding: 16px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: linear-gradient(180deg, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.3) 70%, transparent 100%);
+            z-index: 50;
+            transition: opacity 0.3s ease, transform 0.3s ease;
+            pointer-events: none;
+        }
+
+        .top-bar.hidden {
+            opacity: 0;
+            transform: translateY(-10px);
+        }
+
+        .top-bar * {
+            pointer-events: auto;
+        }
+
+        .stream-meta {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .badge-live {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: rgba(255, 71, 87, 0.2);
+            color: var(--danger);
+            border: 1px solid rgba(255, 71, 87, 0.4);
+            padding: 4px 10px;
+            border-radius: 100px;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+        }
+
+        .badge-live.online {
+            background: rgba(46, 213, 115, 0.2);
+            color: var(--success);
+            border-color: rgba(46, 213, 115, 0.4);
+        }
+
+        .badge-live .pulse-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: currentColor;
+            box-shadow: 0 0 8px currentColor;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.4; transform: scale(0.8); }
+            100% { opacity: 1; transform: scale(1); }
+        }
+
+        .badge-res {
+            display: none;
+            align-items: center;
+            font-size: 11px;
+            font-weight: 800;
+            color: var(--primary);
+            background: rgba(0, 207, 255, 0.12);
+            border: 1px solid rgba(0, 207, 255, 0.3);
+            padding: 4px 10px;
+            border-radius: 100px;
+            font-family: 'JetBrains Mono', monospace;
+            letter-spacing: 0.5px;
+        }
+
+        .badge-res.show {
+            display: inline-flex;
+        }
+
+        .badge-engine {
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--primary);
+            background: rgba(0, 207, 255, 0.12);
+            border: 1px solid rgba(0, 207, 255, 0.25);
+            padding: 4px 10px;
+            border-radius: 100px;
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .stream-title {
+            font-size: 13px;
+            font-weight: 700;
+            color: #fff;
+            max-width: 320px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .controls-top-right {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            background: rgba(18, 22, 34, 0.85);
+            border: 1px solid var(--border);
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            backdrop-filter: blur(10px);
+            transition: all 0.2s;
+            outline: none;
+        }
+
+        .btn-icon:hover, .btn-icon:active {
+            background: var(--primary);
+            color: #000;
+            border-color: var(--primary);
+            transform: scale(1.05);
+            box-shadow: 0 0 12px var(--primary-glow);
+        }
+
+        .btn-icon.active {
+            background: var(--primary);
+            color: #000;
+        }
+
+        /* Bottom Controls Bar */
+        .bottom-bar {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 24px 20px 16px;
+            background: linear-gradient(0deg, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.4) 60%, transparent 100%);
+            z-index: 50;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            transition: opacity 0.3s ease, transform 0.3s ease;
+            pointer-events: none;
+        }
+
+        .bottom-bar.hidden {
+            opacity: 0;
+            transform: translateY(10px);
+        }
+
+        .bottom-bar * {
+            pointer-events: auto;
+        }
+
+        .bottom-left, .bottom-right {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .volume-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            position: relative;
+        }
+
+        .volume-slider {
+            width: 80px;
+            height: 4px;
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 2px;
+            outline: none;
+            transition: opacity 0.2s;
+        }
+
+        .volume-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: var(--primary);
+            cursor: pointer;
+            box-shadow: 0 0 6px var(--primary);
+        }
+
+        /* Unmute Floating Banner */
+        .unmute-banner {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(18, 22, 34, 0.95);
+            border: 1px solid var(--primary);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.8), 0 0 20px var(--primary-glow);
+            padding: 14px 24px;
+            border-radius: 50px;
+            display: none;
+            align-items: center;
+            gap: 12px;
+            cursor: pointer;
+            z-index: 80;
+            font-size: 14px;
+            font-weight: 700;
+            color: #fff;
+            animation: bounceIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .unmute-banner.show {
+            display: flex;
+        }
+
+        .unmute-banner svg {
+            color: var(--primary);
+        }
+
+        @keyframes bounceIn {
+            0% { transform: translate(-50%, -50%) scale(0.8); opacity: 0; }
+            100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+        }
+
+        /* Spinner Loading */
+        .loading-spinner {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+            z-index: 40;
+            pointer-events: none;
+        }
+
+        .loading-spinner.show {
+            display: flex;
+        }
+
+        .spinner-ring {
+            width: 52px;
+            height: 52px;
+            border: 4px solid rgba(255, 255, 255, 0.1);
+            border-top: 4px solid var(--primary);
+            border-radius: 50%;
+            animation: spin 0.9s linear infinite;
+        }
+
+        @keyframes spin {
+            100% { transform: rotate(360deg); }
+        }
+
+        .spinner-text {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-muted);
+            letter-spacing: 0.3px;
+        }
+
+        /* Error / Notice Overlay */
+        .error-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(8, 10, 15, 0.94);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 30px;
+            text-align: center;
+            z-index: 90;
+        }
+
+        .error-overlay.show {
+            display: flex;
+        }
+
+        .error-card {
+            background: var(--surface);
+            border: 1px solid rgba(255, 71, 87, 0.3);
+            border-radius: 16px;
+            padding: 30px;
+            max-width: 460px;
+            width: 100%;
+        }
+
+        .error-card h2 {
+            color: var(--danger);
+            font-size: 18px;
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .error-card p {
+            color: var(--text-muted);
+            font-size: 13px;
+            line-height: 1.6;
+            margin-bottom: 20px;
+        }
+
+        .btn-retry {
+            padding: 10px 20px;
+            background: var(--primary);
+            color: #000;
+            font-weight: 700;
+            font-size: 13px;
+            border-radius: 8px;
+            border: none;
+            cursor: pointer;
+            transition: opacity 0.2s;
+        }
+
+        .btn-retry:hover {
+            opacity: 0.9;
+        }
+
+        /* Stats HUD */
+        .stats-hud {
+            position: absolute;
+            top: 70px;
+            left: 20px;
+            background: rgba(18, 22, 34, 0.88);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 12px 16px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            color: var(--text-muted);
+            z-index: 60;
+            backdrop-filter: blur(8px);
+            display: none;
+            line-height: 1.7;
+            max-width: 320px;
+        }
+
+        .stats-hud.show {
+            display: block;
+        }
+
+        .stats-hud span {
+            color: #fff;
+            font-weight: 700;
+        }
+
+        /* Collapsible URL Input Bar */
+        .url-bar-drawer {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: rgba(18, 22, 34, 0.96);
+            border-top: 1px solid var(--border);
+            backdrop-filter: blur(15px);
+            padding: 14px 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transform: translateY(100%);
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 70;
+        }
+
+        .url-bar-drawer.open {
+            transform: translateY(0);
+        }
+
+        .input-stream-url {
+            flex: 1;
+            padding: 10px 14px;
+            background: #080a0f;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            color: #fff;
+            font-size: 12px;
+            font-family: 'JetBrains Mono', monospace;
+            outline: none;
+        }
+
+        .input-stream-url:focus {
+            border-color: var(--primary);
+        }
+
+        .btn-load {
+            padding: 10px 18px;
+            background: var(--primary);
+            color: #000;
+            border: none;
+            border-radius: 8px;
+            font-weight: 700;
+            font-size: 12px;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .toast {
+            position: absolute;
+            bottom: 70px;
+            left: 50%;
+            transform: translateX(-50%) translateY(20px);
+            background: rgba(18, 22, 34, 0.92);
+            border: 1px solid var(--border);
+            color: #fff;
+            padding: 8px 18px;
+            border-radius: 100px;
+            font-size: 12px;
+            font-weight: 600;
+            opacity: 0;
+            pointer-events: none;
+            transition: all 0.3s;
+            z-index: 100;
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="player-container" id="playerContainer">
+        <!-- Dual Video Elements for Seamless Ping-Pong Estafet Buffering -->
+        <video id="videoA" class="stream-video active" playsinline webkit-playsinline></video>
+        <video id="videoB" class="stream-video" playsinline webkit-playsinline></video>
+
+        <!-- Top Controls Overlay -->
+        <div class="top-bar" id="topBar">
+            <div class="stream-meta">
+                <div class="badge-live" id="liveBadge">
+                    <span class="pulse-dot"></span>
+                    <span id="liveText">CONNECTING</span>
+                </div>
+                <div class="badge-res" id="resBadge">AUTO</div>
+                <!-- Hidden per user request: engineBadge & streamTitleDisplay -->
+                <div class="badge-engine" id="engineBadge" style="display: none;">MPEG-TS</div>
+                <div class="stream-title" id="streamTitleDisplay" style="display: none;">Live Stream</div>
+            </div>
+
+            <div class="controls-top-right">
+                <!-- Hidden per user request: btnVlc & btnToggleDrawer -->
+                <button class="btn-icon" id="btnVlc" title="Open in VLC Player" style="display: none;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 2L4 18h16L12 2z"></path>
+                        <line x1="7" y1="13" x2="17" y2="13"></line>
+                        <line x1="9" y1="8" x2="15" y2="8"></line>
+                        <line x1="2" y1="21" x2="22" y2="21"></line>
+                    </svg>
+                </button>
+                <button class="btn-icon" id="btnStats" title="Stream Statistics (I)">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <line x1="12" y1="16" x2="12" y2="12"></line>
+                        <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                    </svg>
+                </button>
+                <button class="btn-icon" id="btnToggleDrawer" title="Switch Stream URL" style="display: none;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                    </svg>
+                </button>
+                <button class="btn-icon" id="btnReload" title="Reconnect / Reload (R)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                        <polyline points="23 4 23 10 17 10"></polyline>
+                        <polyline points="1 20 1 14 7 14"></polyline>
+                        <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Bottom Controls Overlay -->
+        <div class="bottom-bar" id="bottomBar">
+            <div class="bottom-left">
+                <button class="btn-icon" id="btnPlayPause" title="Play / Pause (Space)">
+                    <svg id="iconPlay" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                        <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                    </svg>
+                    <svg id="iconPause" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="display:none;">
+                        <rect x="6" y="4" width="4" height="16"></rect>
+                        <rect x="14" y="4" width="4" height="16"></rect>
+                    </svg>
+                </button>
+
+                <div class="volume-group">
+                    <button class="btn-icon" id="btnMute" title="Mute / Unmute (M)">
+                        <svg id="iconVolHigh" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                            <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                        </svg>
+                        <svg id="iconVolMuted" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;">
+                            <line x1="1" y1="1" x2="23" y2="23"></line>
+                            <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"></path>
+                            <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"></path>
+                            <line x1="12" y1="19" x2="12" y2="23"></line>
+                            <line x1="8" y1="23" x2="16" y2="23"></line>
+                        </svg>
+                    </button>
+                    <input type="range" class="volume-slider" id="volumeSlider" min="0" max="1" step="0.05" value="1">
+                </div>
+            </div>
+
+            <div class="bottom-right">
+                <button class="btn-icon" id="btnPip" title="Picture in Picture (P)" style="display: none;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+                        <rect x="12" y="9" width="8" height="6" rx="1" ry="1" fill="currentColor"></rect>
+                    </svg>
+                </button>
+                <button class="btn-icon" id="btnFullscreen" title="Fullscreen (F)">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                        <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Floating Unmute Banner -->
+        <div class="unmute-banner" id="unmuteBanner">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            </svg>
+            <span>Tap to unmute</span>
+        </div>
+
+        <!-- Loading Indicator -->
+        <div class="loading-spinner" id="loadingSpinner">
+            <div class="spinner-ring"></div>
+            <div class="spinner-text">Connecting stream...</div>
+        </div>
+
+        <!-- Error Card Overlay -->
+        <div class="error-overlay" id="errorOverlay">
+            <div class="error-card">
+                <h2>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <line x1="12" y1="8" x2="12" y2="12"></line>
+                        <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                    </svg>
+                    Connection Lost
+                </h2>
+                <p id="errorMessage">Unable to load stream. Please ensure the server is active and not blocked by Mixed-Content policies.</p>
+                <button class="btn-retry" id="btnErrorRetry">Retry Connection</button>
+            </div>
+        </div>
+
+        <!-- Stats HUD -->
+        <div class="stats-hud" id="statsHud">
+            <div>Engine: <span id="statEngine">-</span></div>
+            <div>Resolution: <span id="statRes">-</span></div>
+            <div>Buffer: <span id="statBuffer">0.00s</span></div>
+            <div>Speed / Bitrate: <span id="statBitrate">-</span></div>
+            <div>Status: <span id="statStatus">-</span></div>
+        </div>
+
+        <!-- Collapsible URL Switcher Drawer -->
+        <div class="url-bar-drawer" id="urlBarDrawer">
+            <input type="text" class="input-stream-url" id="inputStreamUrl" placeholder="Enter stream URL (HTTP MPEG-TS / HLS .m3u8)...">
+            <button class="btn-load" id="btnLoadUrl">Play URL</button>
+        </div>
+
+        <!-- Toast Notice -->
+        <div class="toast" id="toast">Notification</div>
+    </div>
+
+    <script>
+    (function() {
+        'use strict';
+
+        // Default stream URL
+        const DEFAULT_URL = 'http://me.mdmfista.com:80/play/live.php?mac=00:1A:79:B7:2C:3B&stream=894968&extension=ts&play_token=LEwOxQcokG';
+
+        // DOM elements
+        const videoA = document.getElementById('videoA');
+        const videoB = document.getElementById('videoB');
+        const playerContainer = document.getElementById('playerContainer');
+        const topBar = document.getElementById('topBar');
+        const bottomBar = document.getElementById('bottomBar');
+        const liveBadge = document.getElementById('liveBadge');
+        const liveText = document.getElementById('liveText');
+        const resBadge = document.getElementById('resBadge');
+        const engineBadge = document.getElementById('engineBadge');
+        const streamTitleDisplay = document.getElementById('streamTitleDisplay');
+        const btnVlc = document.getElementById('btnVlc');
+        const btnStats = document.getElementById('btnStats');
+        const btnToggleDrawer = document.getElementById('btnToggleDrawer');
+        const btnReload = document.getElementById('btnReload');
+        const btnPlayPause = document.getElementById('btnPlayPause');
+        const iconPlay = document.getElementById('iconPlay');
+        const iconPause = document.getElementById('iconPause');
+        const btnMute = document.getElementById('btnMute');
+        const iconVolHigh = document.getElementById('iconVolHigh');
+        const iconVolMuted = document.getElementById('iconVolMuted');
+        const volumeSlider = document.getElementById('volumeSlider');
+        const btnPip = document.getElementById('btnPip');
+        const btnFullscreen = document.getElementById('btnFullscreen');
+        const unmuteBanner = document.getElementById('unmuteBanner');
+        const loadingSpinner = document.getElementById('loadingSpinner');
+        const errorOverlay = document.getElementById('errorOverlay');
+        const errorMessage = document.getElementById('errorMessage');
+        const btnErrorRetry = document.getElementById('btnErrorRetry');
+        const statsHud = document.getElementById('statsHud');
+        const statEngine = document.getElementById('statEngine');
+        const statRes = document.getElementById('statRes');
+        const statBuffer = document.getElementById('statBuffer');
+        const statBitrate = document.getElementById('statBitrate');
+        const statStatus = document.getElementById('statStatus');
+        const urlBarDrawer = document.getElementById('urlBarDrawer');
+        const inputStreamUrl = document.getElementById('inputStreamUrl');
+        const btnLoadUrl = document.getElementById('btnLoadUrl');
+        const toast = document.getElementById('toast');
+
+        // State Dual Ping-Pong
+        let activeSlot = 'A'; // 'A' or 'B'
+        let playerA = null;
+        let playerB = null;
+        let isPreloadingNext = false;
+        let estafetCheckTimer = null;
+        let hlsPlayer = null;
+        let activeEngine = '';
+        let currentUrl = '';
+
+        function getActiveVideo() {
+            return activeSlot === 'A' ? videoA : videoB;
+        }
+
+        function getInactiveVideo() {
+            return activeSlot === 'A' ? videoB : videoA;
+        }
+
+        function getActivePlayer() {
+            return activeSlot === 'A' ? playerA : playerB;
+        }
+
+        function getBufferRemaining(v) {
+            if (!v || !v.buffered || v.buffered.length === 0) return 0;
+            const cur = v.currentTime;
+            const end = v.buffered.end(v.buffered.length - 1);
+            return Math.max(0, end - cur);
+        }
+
+        // Robust URL extractor: mendukung format unencoded (?url=http://...&mac=...&stream=...) maupun encoded
+        function extractTargetUrl() {
+            const raw = window.location.search;
+            if (!raw || raw.length <= 1) return DEFAULT_URL;
+
+            // 1. Ekstrak langsung dari ?url= atau ?v= atau ?stream=
+            if (raw.startsWith('?url=')) {
+                return decodeIfEncoded(raw.substring(5));
+            } else if (raw.startsWith('?v=')) {
+                return decodeIfEncoded(raw.substring(3));
+            } else if (raw.startsWith('?stream=')) {
+                return decodeIfEncoded(raw.substring(8));
+            }
+
+            // 2. Jika parameter url= berada di posisi lain
+            const urlIdx = raw.indexOf('url=');
+            if (urlIdx !== -1) {
+                return decodeIfEncoded(raw.substring(urlIdx + 4));
+            }
+
+            // 3. Fallback URLSearchParams
+            try {
+                const params = new URLSearchParams(raw);
+                const u = params.get('url') || params.get('v') || params.get('stream');
+                if (u) return decodeIfEncoded(u);
+            } catch(e) {}
+
+            return DEFAULT_URL;
+        }
+
+        function decodeIfEncoded(str) {
+            if (!str) return '';
+            try {
+                if (str.includes('%3A') || str.includes('%2F') || str.includes('%26') || str.includes('%3D')) {
+                    return decodeURIComponent(str);
+                }
+            } catch(e) {}
+            return str;
+        }
+
+        currentUrl = extractTargetUrl();
+        inputStreamUrl.value = currentUrl;
+
+        function showToast(msg) {
+            toast.textContent = msg;
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 2500);
+        }
+
+        function setLiveStatus(online, text) {
+            if (online) {
+                liveBadge.classList.add('online');
+                liveText.textContent = text || 'LIVE';
+            } else {
+                liveBadge.classList.remove('online');
+                liveText.textContent = text || 'OFFLINE';
+            }
+        }
+
+        function showLoading(show, text) {
+            if (show) {
+                loadingSpinner.classList.add('show');
+                if (text) loadingSpinner.querySelector('.spinner-text').textContent = text;
+            } else {
+                loadingSpinner.classList.remove('show');
+            }
+        }
+
+        function showError(msg) {
+            showLoading(false);
+            setLiveStatus(false, 'ERROR');
+            errorMessage.textContent = msg;
+            errorOverlay.classList.add('show');
+        }
+
+        function hideError() {
+            errorOverlay.classList.remove('show');
+        }
+
+        function destroyAllStreams() {
+            clearInterval(estafetCheckTimer);
+            isPreloadingNext = false;
+            if (playerA) {
+                try { playerA.pause(); playerA.unload(); playerA.detachMediaElement(); playerA.destroy(); } catch(e) {}
+                playerA = null;
+            }
+            if (playerB) {
+                try { playerB.pause(); playerB.unload(); playerB.detachMediaElement(); playerB.destroy(); } catch(e) {}
+                playerB = null;
+            }
+            if (hlsPlayer) {
+                try { hlsPlayer.destroy(); } catch(e) {}
+                hlsPlayer = null;
+            }
+            videoA.removeAttribute('src');
+            videoB.removeAttribute('src');
+            videoA.load();
+            videoB.load();
+        }
+
+        // Create mpegts player instance for given slot
+        function createMpegtsInstance(slot, targetVideo, onReadyCallback) {
+            const p = mpegts.createPlayer({
+                type: 'm2ts',
+                isLive: true,
+                url: currentUrl,
+                cors: true
+            }, {
+                enableWorker: true,
+                enableStashBuffer: true,
+                stashInitialSize: 512 * 1024,
+                liveBufferLatencyChasing: false,
+                autoCleanupSourceBuffer: true,
+                autoCleanupMaxBackwardDuration: 30,
+                autoCleanupMinBackwardDuration: 15,
+                lazyLoad: false
+            });
+
+            p.attachMediaElement(targetVideo);
+            p.load();
+
+            p.on(mpegts.Events.MEDIA_INFO, (info) => {
+                console.log('[Ping-Pong Slot ' + slot + '] Media Info ready:', info);
+                statStatus.textContent = 'Streaming active';
+                if (onReadyCallback) onReadyCallback();
+            });
+
+            p.on(mpegts.Events.ERROR, (type, details) => {
+                console.warn('[mpegts error Slot ' + slot + ']', type, details);
+            });
+
+            // Triggered when current chunk transfer finishes (~28MB delivered)
+            p.on(mpegts.Events.LOADING_COMPLETE, () => {
+                console.warn('[Ping-Pong Slot ' + slot + '] Server closed chunk connection (~28MB completed). Buffer playing...');
+                watchForEstafetHandover(slot);
+            });
+
+            return p;
+        }
+
+        // Estafet Watchdog: Preloads next chunk in background BEFORE buffer expires
+        function watchForEstafetHandover(currentSlot) {
+            const currentVideo = currentSlot === 'A' ? videoA : videoB;
+            const nextSlot = currentSlot === 'A' ? 'B' : 'A';
+            const nextVideo = nextSlot === 'A' ? videoA : videoB;
+
+            clearInterval(estafetCheckTimer);
+            let hasTriggeredPreload = false;
+
+            estafetCheckTimer = setInterval(() => {
+                if (activeSlot !== currentSlot) {
+                    clearInterval(estafetCheckTimer);
+                    return;
+                }
+
+                const remain = getBufferRemaining(currentVideo);
+
+                // 1. When buffer drops to <= 7.0 seconds:
+                // Preload and decode next chunk in background on hidden video element
+                if (remain <= 7.0 && !hasTriggeredPreload && !isPreloadingNext) {
+                    hasTriggeredPreload = true;
+                    isPreloadingNext = true;
+                    console.log('[Estafet] Remaining buffer ' + remain.toFixed(1) + 's. Preloading next chunk on slot ' + nextSlot + ' in background...');
+
+                    if (nextSlot === 'A' && playerA) { try { playerA.destroy(); } catch(e) {} playerA = null; }
+                    if (nextSlot === 'B' && playerB) { try { playerB.destroy(); } catch(e) {} playerB = null; }
+
+                    nextVideo.muted = true; // Muted in background
+                    nextVideo.classList.remove('active');
+
+                    const newPlayer = createMpegtsInstance(nextSlot, nextVideo, () => {
+                        console.log('[Estafet] Slot ' + nextSlot + ' READY & BUFFERED in background!');
+                    });
+
+                    if (nextSlot === 'A') playerA = newPlayer;
+                    else playerB = newPlayer;
+
+                    nextVideo.play().catch(() => {});
+                }
+
+                // 2. When remaining buffer <= 0.5s or previous video runs out:
+                // Instantly swap without any gap!
+                if (hasTriggeredPreload && (remain <= 0.5 || currentVideo.ended || currentVideo.paused)) {
+                    clearInterval(estafetCheckTimer);
+                    console.log('[Estafet] PERFORMING INSTANT SWAP FROM ' + currentSlot + ' TO ' + nextSlot);
+
+                    nextVideo.muted = currentVideo.muted;
+                    nextVideo.volume = currentVideo.volume;
+
+                    nextVideo.classList.add('active');
+                    currentVideo.classList.remove('active');
+
+                    activeSlot = nextSlot;
+                    isPreloadingNext = false;
+                    setLiveStatus(true, 'LIVE');
+
+                    setTimeout(() => {
+                        try {
+                            if (currentSlot === 'A' && playerA) {
+                                playerA.unload(); playerA.detachMediaElement(); playerA.destroy(); playerA = null;
+                            } else if (currentSlot === 'B' && playerB) {
+                                playerB.unload(); playerB.detachMediaElement(); playerB.destroy(); playerB = null;
+                            }
+                        } catch(e) {}
+                    }, 400);
+                }
+            }, 250);
+        }
+
+        // Main stream starter
+        function playStream(url) {
+            if (!url) return;
+            currentUrl = url;
+            hideError();
+            showLoading(true, 'Connecting stream...');
+            setLiveStatus(false, 'CONNECTING');
+
+            destroyAllStreams();
+
+            // Extract host name for title
+            try {
+                const u = new URL(url);
+                const streamParam = u.searchParams.get('stream') || u.pathname.split('/').pop();
+                streamTitleDisplay.textContent = u.hostname + (streamParam ? ' (' + streamParam + ')' : '');
+            } catch(e) {
+                streamTitleDisplay.textContent = 'Live Stream';
+            }
+
+            const lowerUrl = url.toLowerCase();
+            const isHls = lowerUrl.includes('.m3u8');
+            const isMpegTs = lowerUrl.includes('extension=ts') || lowerUrl.includes('.ts') || lowerUrl.includes('live.php');
+
+            // 1. ENGINE MPEG-TS (Dual-Buffer Ping-Pong Estafet)
+            if ((isMpegTs || !isHls) && window.mpegts && mpegts.isSupported()) {
+                activeEngine = 'MPEG-TS (Estafet)';
+                engineBadge.textContent = 'MPEG-TS';
+                statEngine.textContent = activeEngine;
+
+                activeSlot = 'A';
+                videoA.classList.add('active');
+                videoB.classList.remove('active');
+
+                playerA = createMpegtsInstance('A', videoA, () => {
+                    showLoading(false);
+                    setLiveStatus(true, 'LIVE');
+                });
+
+                const playPromise = videoA.play();
+                if (playPromise !== undefined) {
+                    playPromise.then(() => {
+                        showLoading(false);
+                        setLiveStatus(true, 'LIVE');
+                    }).catch(() => {
+                        videoA.muted = true;
+                        videoB.muted = true;
+                        updateVolumeUI();
+                        videoA.play().then(() => {
+                            showLoading(false);
+                            setLiveStatus(true, 'LIVE');
+                            unmuteBanner.classList.add('show');
+                        }).catch(err => {
+                            showError('Autoplay blocked: ' + err.message);
+                        });
+                    });
+                }
+                return;
+            }
+
+            // 2. ENGINE HLS.JS (.m3u8)
+            if (isHls && window.Hls && Hls.isSupported()) {
+                activeEngine = 'HLS.js';
+                engineBadge.textContent = 'HLS';
+                statEngine.textContent = activeEngine;
+
+                activeSlot = 'A';
+                videoA.classList.add('active');
+                videoB.classList.remove('active');
+
+                hlsPlayer = new Hls({ enableWorker: true, lowLatencyMode: true, backBufferLength: 30 });
+                hlsPlayer.loadSource(url);
+                hlsPlayer.attachMedia(videoA);
+
+                hlsPlayer.on(Hls.Events.MANIFEST_PARSED, function() {
+                    videoA.play().then(() => {
+                        showLoading(false);
+                        setLiveStatus(true, 'LIVE');
+                    }).catch(() => {
+                        videoA.muted = true;
+                        updateVolumeUI();
+                        videoA.play();
+                        unmuteBanner.classList.add('show');
+                    });
+                });
+                return;
+            }
+
+            const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+            if (isIos) {
+                showError('iOS devices (iPhone/iPad) do not support raw .TS streams directly in Safari web. Please use an IPTV app or VLC.');
+            } else {
+                showError('Video format is not supported by this browser. Please use a modern browser (Chrome/Edge) with MediaSource (MSE) support.');
+            }
+        }
+
+        // Unmute Banner Handler
+        unmuteBanner.addEventListener('click', () => {
+            videoA.muted = false;
+            videoB.muted = false;
+            videoA.volume = 1.0;
+            videoB.volume = 1.0;
+            volumeSlider.value = 1.0;
+            updateVolumeUI();
+            unmuteBanner.classList.remove('show');
+            showToast('Audio unmuted');
+        });
+
+        // Play / Pause Controls
+        function updatePlayPauseUI() {
+            const v = getActiveVideo();
+            if (v.paused) {
+                iconPlay.style.display = 'block';
+                iconPause.style.display = 'none';
+            } else {
+                iconPlay.style.display = 'none';
+                iconPause.style.display = 'block';
+            }
+        }
+
+        btnPlayPause.addEventListener('click', () => {
+            const v = getActiveVideo();
+            if (v.paused) v.play();
+            else v.pause();
+        });
+
+        function updateResolutionBadge() {
+            const v = getActiveVideo();
+            if (v && v.videoWidth && v.videoHeight) {
+                const w = v.videoWidth;
+                const h = v.videoHeight;
+                let label = '';
+                if (h >= 1080) label = '1080p FHD';
+                else if (h >= 720) label = '720p HD';
+                else if (h >= 576) label = '576p SD';
+                else if (h >= 480) label = '480p SD';
+                else label = w + 'x' + h;
+                
+                resBadge.textContent = label;
+                resBadge.classList.add('show');
+            }
+        }
+
+        resBadge.addEventListener('click', () => {
+            btnStats.click();
+        });
+
+        [videoA, videoB].forEach(v => {
+            v.addEventListener('play', () => {
+                if (v === getActiveVideo()) {
+                    updatePlayPauseUI();
+                    setLiveStatus(true, 'LIVE');
+                    showLoading(false);
+                    updateResolutionBadge();
+                }
+            });
+            v.addEventListener('loadedmetadata', () => {
+                if (v === getActiveVideo()) updateResolutionBadge();
+            });
+            v.addEventListener('resize', () => {
+                if (v === getActiveVideo()) updateResolutionBadge();
+            });
+            v.addEventListener('pause', () => {
+                if (v === getActiveVideo()) updatePlayPauseUI();
+            });
+            v.addEventListener('waiting', () => {
+                if (v === getActiveVideo()) showLoading(true, 'Buffering...');
+            });
+            v.addEventListener('playing', () => {
+                if (v === getActiveVideo()) {
+                    showLoading(false);
+                    setLiveStatus(true, 'LIVE');
+                    updateResolutionBadge();
+                }
+            });
+        });
+
+        // Volume & Mute Controls
+        function updateVolumeUI() {
+            const v = getActiveVideo();
+            if (v.muted || v.volume === 0) {
+                iconVolHigh.style.display = 'none';
+                iconVolMuted.style.display = 'block';
+            } else {
+                iconVolHigh.style.display = 'block';
+                iconVolMuted.style.display = 'none';
+            }
+        }
+
+        btnMute.addEventListener('click', () => {
+            const cur = getActiveVideo();
+            const newMuted = !cur.muted;
+            videoA.muted = newMuted;
+            videoB.muted = newMuted;
+            updateVolumeUI();
+        });
+
+        volumeSlider.addEventListener('input', (e) => {
+            const val = parseFloat(e.target.value);
+            videoA.volume = val;
+            videoB.volume = val;
+            videoA.muted = (val === 0);
+            videoB.muted = (val === 0);
+            updateVolumeUI();
+        });
+
+        // Reload / Reconnect
+        btnReload.addEventListener('click', () => {
+            playStream(currentUrl);
+            showToast('Reconnecting...');
+        });
+
+        btnErrorRetry.addEventListener('click', () => {
+            playStream(currentUrl);
+        });
+
+        // Open in VLC Player
+        if (btnVlc) {
+            btnVlc.addEventListener('click', () => {
+                if (!currentUrl) return;
+                showToast('Opening in VLC Player...');
+                window.location.href = 'vlc://' + currentUrl;
+            });
+        }
+
+        // Fullscreen
+        btnFullscreen.addEventListener('click', () => {
+            if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+                if (playerContainer.requestFullscreen) {
+                    playerContainer.requestFullscreen();
+                } else if (playerContainer.webkitRequestFullscreen) {
+                    playerContainer.webkitRequestFullscreen();
+                }
+            } else {
+                if (document.exitFullscreen) document.exitFullscreen();
+                else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+            }
+        });
+
+        // Picture-in-Picture
+        btnPip.addEventListener('click', async () => {
+            try {
+                const v = getActiveVideo();
+                if (document.pictureInPictureElement) {
+                    await document.exitPictureInPicture();
+                } else if (document.pictureInPictureEnabled && v.readyState >= 2) {
+                    await v.requestPictureInPicture();
+                } else {
+                    showToast('Picture-in-Picture not supported');
+                }
+            } catch(e) {
+                showToast('PiP failed: ' + e.message);
+            }
+        });
+
+        // Toggle Stats HUD
+        btnStats.addEventListener('click', () => {
+            statsHud.classList.toggle('show');
+            btnStats.classList.toggle('active');
+        });
+
+        // Toggle Drawer Input URL
+        btnToggleDrawer.addEventListener('click', () => {
+            urlBarDrawer.classList.toggle('open');
+            if (urlBarDrawer.classList.contains('open')) {
+                inputStreamUrl.focus();
+                inputStreamUrl.select();
+            }
+        });
+
+        btnLoadUrl.addEventListener('click', () => {
+            const newUrl = inputStreamUrl.value.trim();
+            if (newUrl) {
+                urlBarDrawer.classList.remove('open');
+                window.history.replaceState(null, '', '?url=' + encodeURIComponent(newUrl));
+                playStream(newUrl);
+            }
+        });
+
+        inputStreamUrl.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') btnLoadUrl.click();
+        });
+
+        // Update Stats Interval
+        setInterval(() => {
+            const curV = getActiveVideo();
+            const curP = getActivePlayer();
+            if (curV && curV.videoWidth && curV.videoHeight) {
+                statRes.textContent = curV.videoWidth + 'x' + curV.videoHeight + ' (Slot ' + activeSlot + ')';
+                updateResolutionBadge();
+            }
+            if (curV && curV.buffered && curV.buffered.length > 0) {
+                statBuffer.textContent = getBufferRemaining(curV).toFixed(2) + 's';
+            }
+            if (curP && curP.statisticsInfo && curP.statisticsInfo.speed) {
+                statBitrate.textContent = (curP.statisticsInfo.speed * 8 / 1000).toFixed(0) + ' kbps';
+            }
+        }, 1000);
+
+        // Keyboard Shortcuts
+        window.addEventListener('keydown', (e) => {
+            if (e.target.tagName === 'INPUT') return;
+            const k = e.key.toLowerCase();
+            if (k === ' ' || k === 'k') {
+                e.preventDefault();
+                btnPlayPause.click();
+            } else if (k === 'f') {
+                btnFullscreen.click();
+            } else if (k === 'm') {
+                btnMute.click();
+            } else if (k === 'r') {
+                btnReload.click();
+            } else if (k === 'p') {
+                btnPip.click();
+            } else if (k === 'i') {
+                btnStats.click();
+            }
+        });
+
+        // Auto-Hide Controls Bar on idle
+        let hideTimer;
+        function resetControlsTimer() {
+            topBar.classList.remove('hidden');
+            bottomBar.classList.remove('hidden');
+            clearTimeout(hideTimer);
+            hideTimer = setTimeout(() => {
+                const curV = getActiveVideo();
+                if (!curV.paused && !urlBarDrawer.classList.contains('open')) {
+                    topBar.classList.add('hidden');
+                    bottomBar.classList.add('hidden');
+                }
+            }, 3500);
+        }
+
+        playerContainer.addEventListener('mousemove', resetControlsTimer);
+        playerContainer.addEventListener('touchstart', resetControlsTimer);
+        resetControlsTimer();
+
+        // Start playing stream
+        playStream(currentUrl);
+
+    })();
+    </script>
+</body>
+</html>
