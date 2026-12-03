@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#000000">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Live Player</title>
+
+    <style>
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html,
+        body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            height: 100vh;
+            height: 100dvh;
+            background: #000;
+            overflow: hidden;
+            touch-action: manipulation;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, Helvetica, sans-serif;
+        }
+
+        #player {
+            width: 100%;
+            height: 100vh;
+            height: 100dvh;
+            position: relative;
+            background: #000;
+        }
+
+        /* ===================================================== */
+        /* PLAYER FULL SIZE & RESPONSIVE VIDEO                   */
+        /* ===================================================== */
+
+        #player [data-player] {
+            width: 100% !important;
+            height: 100% !important;
+        }
+
+        #player [data-player] video {
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: contain;
+        }
+
+        /* ===================================================== */
+        /* PLAYER OVERLAY BUTTONS                                */
+        /* ===================================================== */
+
+        #player-buttons {
+            position: absolute !important;
+            top: calc(8px + env(safe-area-inset-top, 0px)) !important;
+            left: calc(8px + env(safe-area-inset-left, 0px)) !important;
+            right: calc(8px + env(safe-area-inset-right, 0px)) !important;
+            bottom: auto !important;
+            z-index: 2147483647 !important;
+            display: flex !important;
+            flex-wrap: wrap !important;
+            gap: 7px !important;
+            align-items: center !important;
+            width: auto !important;
+            height: auto !important;
+            background: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            pointer-events: none;
+        }
+
+        #player-buttons > * {
+            pointer-events: auto;
+        }
+
+        .player-fullscreen-root {
+            position: relative !important;
+        }
+
+        #player-buttons.tam-ekran-butonlari {
+            top: calc(8px + env(safe-area-inset-top, 0px)) !important;
+        }
+
+        #player-buttons .p-btn {
+            display: inline-flex !important;
+            align-items: center !important;
+            gap: 6px !important;
+            color: #fff !important;
+            text-decoration: none !important;
+            padding: 6px 12px !important;
+            border-radius: 14px !important;
+            line-height: 1 !important;
+            white-space: nowrap !important;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5) !important;
+            width: auto !important;
+            height: auto !important;
+            margin: 0 !important;
+            opacity: 1 !important;
+            visibility: visible !important;
+            cursor: pointer !important;
+            transition: transform 0.15s ease, filter 0.15s ease !important;
+        }
+
+        #player-buttons .p-btn:hover {
+            transform: scale(1.04) !important;
+            filter: brightness(1.2) !important;
+        }
+
+        #player-buttons .p-txt {
+            font-size: 12px !important;
+            font-weight: 900 !important;
+            font-style: italic !important;
+            letter-spacing: 0.3px !important;
+            text-transform: uppercase !important;
+            color: #fff !important;
+            line-height: 1 !important;
+        }
+
+        #player-buttons .p-btn-dark {
+            background: #0d0d0d !important;
+            border: 1px solid rgba(255, 255, 255, 0.08) !important;
+        }
+
+        #player-buttons .p-ico-tg {
+            width: 18px !important;
+            height: 18px !important;
+            border-radius: 50% !important;
+            background: #2AABEE !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            flex-shrink: 0 !important;
+            padding: 0 !important;
+            margin: 0 !important;
+        }
+
+        #player-buttons .p-ico-x {
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            flex-shrink: 0 !important;
+            padding: 0 !important;
+            margin: 0 !important;
+        }
+
+        #player-buttons .p-btn-ekstra {
+            background: #B30808 !important;
+            border: 1px solid rgba(255, 255, 255, 0.06) !important;
+        }
+
+        /* ===================================================== */
+        /* MOBILE & TOUCH OPTIMIZATIONS                          */
+        /* ===================================================== */
+
+        @media (max-width: 768px) {
+            #player-buttons .p-btn {
+                padding: 5px 10px !important;
+                gap: 5px !important;
+                border-radius: 12px !important;
+            }
+
+            #player-buttons .p-txt {
+                font-size: 10px !important;
+            }
+
+            #player-buttons .p-ico-tg {
+                width: 15px !important;
+                height: 15px !important;
+            }
+
+            /* Clappr media controls touch-friendly padding */
+            #player [data-player] .media-control .media-control-layer {
+                padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+            }
+
+            #player [data-player] .media-control button.media-control-button {
+                min-width: 40px !important;
+                min-height: 40px !important;
+            }
+        }
+
+        /* ===================================================== */
+        /* HIDE TOP BORDER & SEEKBAR                             */
+        /* ===================================================== */
+
+        #player [data-player] [data-border],
+        #player [data-player] .player-border {
+            display: none !important;
+        }
+
+        #player [data-player] .media-control .bar-container[data-seekbar],
+        #player [data-player] .media-control .bar-background[data-seekbar],
+        #player [data-player] .media-control .bar-fill-1[data-seekbar],
+        #player [data-player] .media-control .bar-fill-2[data-seekbar] {
+            display: none !important;
+        }
+
+        #player [data-player] .media-control .bar-container[data-volume],
+        #player [data-player] .drawer-container[data-volume],
+        #player [data-player] .segmented-bar-element {
+            display: block !important;
+        }
+
+        /* ===================================================== */
+        /* STATUS / LOADING / ERROR OVERLAY                      */
+        /* ===================================================== */
+
+        #status-overlay {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            padding: 24px;
+            background: #000;
+            color: #fff;
+            text-align: center;
+            z-index: 1000;
+        }
+
+        #status-overlay.hidden {
+            display: none;
+        }
+
+        .spinner {
+            width: 38px;
+            height: 38px;
+            border: 3px solid rgba(255, 255, 255, 0.18);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        .status-text {
+            font-size: 15px;
+            line-height: 1.4;
+            color: rgba(255, 255, 255, 0.9);
+            max-width: 320px;
+        }
+
+        .retry-btn {
+            display: none;
+            padding: 10px 20px;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            border-radius: 20px;
+            background: #1a1a1a;
+            color: #fff;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .retry-btn:active {
+            transform: scale(0.97);
+            background: #2a2a2a;
+        }
+    </style>
+
+    <script src="https://cdn.jsdelivr.net/npm/@clappr/player@0.11.16/dist/clappr.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@clappr/hlsjs-playback@1.8.3/dist/hlsjs-playback.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/level-selector/dist/level-selector.min.js"></script>
+</head>
+
+<body>
+    <div id="status-overlay">
+        <div class="spinner" id="status-spinner"></div>
+        <div class="status-text" id="status-text">Memuat siaran...</div>
+        <button class="retry-btn" id="retry-btn" type="button">Coba Lagi</button>
+    </div>
+
+    <div id="player">
+        <div id="player-buttons"></div>
+    </div>
+
+    <script>
+        const params = new URLSearchParams(window.location.search);
+        const id = params.get("id") || "bein-sports-3";
+
+        let mainPlayer = null;
+        let sonUrl = "";
+        let retrySayisi = 0;
+
+        const MAX_RETRY = 10;
+        const RETRY_BEKLEME = 2000;
+
+        const statusOverlay = document.getElementById("status-overlay");
+        const statusSpinner = document.getElementById("status-spinner");
+        const statusText = document.getElementById("status-text");
+        const retryBtn = document.getElementById("retry-btn");
+
+        function showStatus(message, isError = false) {
+            statusText.textContent = message;
+            statusSpinner.style.display = isError ? "none" : "block";
+            retryBtn.style.display = isError ? "inline-block" : "none";
+            statusOverlay.classList.remove("hidden");
+        }
+
+        function hideStatus() {
+            statusOverlay.classList.add("hidden");
+        }
+
+        retryBtn.addEventListener("click", function () {
+            retrySayisi = 0;
+            showStatus("Memuat siaran...", false);
+            loadStream(id);
+        });
+
+        async function fetchTimeout(url, options = {}, timeout = 3000) {
+            const controller = new AbortController();
+            const timer = setTimeout(function () {
+                controller.abort();
+            }, timeout);
+
+            try {
+                return await fetch(url, {
+                    ...options,
+                    signal: controller.signal
+                });
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+
+        function tamEkranButonDuzelt() {
+            const btns = document.getElementById("player-buttons");
+            const playerEl = document.getElementById("player");
+
+            if (!btns || !playerEl) {
+                return;
+            }
+
+            const fsEl =
+                document.fullscreenElement ||
+                document.webkitFullscreenElement;
+
+            document
+                .querySelectorAll(".player-fullscreen-root")
+                .forEach(function (el) {
+                    el.classList.remove("player-fullscreen-root");
+                });
+
+            if (fsEl) {
+                fsEl.classList.add("player-fullscreen-root");
+                fsEl.appendChild(btns);
+                btns.classList.add("tam-ekran-butonlari");
+            } else {
+                playerEl.appendChild(btns);
+                btns.classList.remove("tam-ekran-butonlari");
+            }
+        }
+
+        document.addEventListener("fullscreenchange", tamEkranButonDuzelt);
+        document.addEventListener("webkitfullscreenchange", tamEkranButonDuzelt);
+
+        function startMainPlayer(mainUrl) {
+            mainUrl = mainUrl.replace(/edge4\./g, "edge3.");
+            sonUrl = mainUrl;
+            hideStatus();
+
+            const options = {
+                source: mainUrl,
+                parentId: "#player",
+                autoPlay: true,
+                mute: false,
+                volume: 100,
+                width: "100%",
+                height: "100%",
+                mimeType: "application/x-mpegURL",
+                disableVideoTagContextMenu: true,
+                playback: {
+                    playInline: true,
+                    html5Video: {
+                        attributes: {
+                            "playsinline": true,
+                            "webkit-playsinline": true,
+                            "disablepictureinpicture": true
+                        }
+                    }
+                },
+                hlsjsConfig: {
+                    liveSyncDurationCount: 2,
+                    liveMaxLatencyDurationCount: 4
+                },
+                watermark: "",
+                position: "bottom-right"
+            };
+
+            mainPlayer = new Clappr.Player(options);
+
+            mainPlayer.on(Clappr.Events.PLAYER_ERROR, function (err) {
+                console.warn("Player error, retrying:", err);
+
+                if (retrySayisi >= MAX_RETRY) {
+                    console.error("Maksimum deneme sayısına ulaşıldı.");
+                    showStatus("Siaran terputus. Silakan coba lagi.", true);
+                    return;
+                }
+
+                retrySayisi++;
+
+                setTimeout(function () {
+                    try {
+                        if (mainPlayer) {
+                            mainPlayer.destroy();
+                        }
+                    } catch (e) { }
+
+                    mainPlayer = null;
+                    startMainPlayer(sonUrl);
+                }, RETRY_BEKLEME);
+            });
+
+            mainPlayer.on(Clappr.Events.PLAYER_PLAY, function () {
+                retrySayisi = 0;
+
+                if (typeof mainPlayer.unmute === "function") {
+                    mainPlayer.unmute();
+                }
+
+                if (typeof mainPlayer.setVolume === "function") {
+                    mainPlayer.setVolume(100);
+                }
+
+                mainPlayer.resize({
+                    width: "100%",
+                    height: "100%"
+                });
+            });
+        }
+
+        function resizePlayer() {
+            if (mainPlayer) {
+                mainPlayer.resize({
+                    width: "100%",
+                    height: "100%"
+                });
+            }
+        }
+
+        window.addEventListener("resize", resizePlayer);
+        window.addEventListener("orientationchange", function () {
+            setTimeout(resizePlayer, 150);
+        });
+
+        async function loadStream(id) {
+            if (!id) {
+                showStatus("ID channel tidak ditemukan.", true);
+                return;
+            }
+
+            let streamUrl = "";
+
+            try {
+                const analyticsRes = await fetchTimeout(
+                    "https://teletv15.top/load/yayinlink.php?id=" + encodeURIComponent(id),
+                    {},
+                    4000
+                );
+
+                if (analyticsRes.ok) {
+                    const analyticsData = await analyticsRes.json();
+                    if (
+                        analyticsData.deismackanal &&
+                        analyticsData.deismackanal.includes("m3u8")
+                    ) {
+                        streamUrl = analyticsData.deismackanal;
+                    }
+                }
+            } catch (err) {
+                console.warn("Ana kaynak cevap vermedi:", err);
+            }
+
+            if (streamUrl) {
+                console.log("Ana kaynak kullanılıyor:", streamUrl);
+                startMainPlayer(streamUrl);
+                return;
+            }
+
+            try {
+                console.log("Ana kaynakta yayın yok. Cinema deneniyor...");
+                const cinemaRes = await fetchTimeout(
+                    "https://streamsport365.com/cinema",
+                    {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            "Accept": "*/*"
+                        },
+                        body: JSON.stringify({
+                            AppId: "5000",
+                            AppVer: "1",
+                            VpcVer: "1.0.12",
+                            Language: "en",
+                            Token: "",
+                            VideoId: id
+                        })
+                    },
+                    3000
+                );
+
+                if (cinemaRes.ok) {
+                    const cinemaData = await cinemaRes.json();
+                    if (cinemaData.URL) {
+                        streamUrl = cinemaData.URL;
+                    }
+                }
+            } catch (err) {
+                console.warn("Cinema cevap vermedi / timeout:", err);
+            }
+
+            if (streamUrl) {
+                console.log("Cinema kaynağı kullanılıyor:", streamUrl);
+                startMainPlayer(streamUrl);
+            } else {
+                showStatus("Siaran tidak ditemukan (Yayın bulunamadı).", true);
+            }
+        }
+
+        document.addEventListener("DOMContentLoaded", function () {
+            loadStream(id);
+        });
+    </script>
+</body>
+
+</html>
